@@ -194,7 +194,7 @@ class McpServerEntryTest {
         var bobServers = (JqObject) ((JqObject) bob).get("mcpServers");
         var bobHttp = ((JqObject) bobServers.get("atlassian")).toJsonString();
         assertTrue(bobHttp.contains("\"url\"") && !bobHttp.contains("\"httpUrl\"")
-                && bobHttp.contains("Bearer ${ATLASSIAN_MCP_AUTH}"), bobHttp);
+                && bobHttp.contains("Bearer ${env:ATLASSIAN_MCP_AUTH}"), bobHttp);
         var copilot = JqValues.parse(McpClients.mergeServers("{}", "p", List.of(STDIO, HTTP), List.of(),
                 McpClients::copilotEntry)).toJsonString();
         assertTrue(copilot.contains("\"type\":\"local\"") && copilot.contains("\"type\":\"http\"")
