@@ -800,7 +800,8 @@ It registers every server with every agent the image has, so the order of the to
 A child template that adds Codex gets its ancestors' servers, and Codex or opencode rewriting its config whole during setup costs nothing, since the step runs after.
 Claude Code, Codex and Pi are driven through their own `mcp add` and `mcp remove`, as agentuser, so each CLI stays the authority on its own file.
 opencode's `mcp add` has no remove and rewrites the `opencode.json` of the directory it runs in, so isx merges its entries into the user config `OpencodeSetup` already writes.
-Gemini CLI, Bob Shell and Copilot are merged the same way, into the `mcpServers` of `~/.gemini/settings.json`, `~/.bob/settings/settings.json` and `~/.copilot/mcp-config.json`, with every other key kept.
+Gemini CLI, Bob Shell and Copilot are merged the same way, into the `mcpServers` of `~/.gemini/settings.json`, `~/.bob/settings/mcp.json` and `~/.copilot/mcp-config.json`, with every other key kept.
+Bob Shell forked from Gemini CLI but reads no `mcpServers` in its `settings.json`, and takes a remote server under `url` where Gemini CLI takes `httpUrl` (#2868).
 Gemini's `gemini mcp add` would expand a token into the file, which the merge avoids.
 Antigravity CLI is merged into `~/.gemini/config/mcp_config.json`, a remote server under `serverUrl`, as its own `agy mcp add` writes it.
 It expands no variable there, so a server with `bearer-token-env` is written as a stdio server running `McpStdioBridge`, which reads the variable when agy starts it, and no token is written into the file (#2476, docs/dev/MCP-ANTIGRAVITY-DELEGATION.md).
@@ -809,7 +810,8 @@ Root records what it registered in `/var/lib/isx/mcp-servers`, one `<agent> <ser
 A stdio command not on agentuser's PATH fails the build, since every agent would list a server that cannot start and say so only when a session tries it.
 
 **A credential never enters an entry.**
-An HTTP server reaches one only through `bearer-token-env`, a variable each agent reads when it connects: Claude Code's `headersHelper`, Codex's and Pi's `--bearer-token-env-var`, opencode's `{env:...}`, and `Bearer ${VAR}` in the header of Gemini CLI, Bob Shell and Copilot, which resolve it when they connect.
+An HTTP server reaches one only through `bearer-token-env`, a variable each agent reads when it connects: Claude Code's `headersHelper`, Codex's and Pi's `--bearer-token-env-var`, opencode's `{env:...}`, `Bearer ${VAR}` in the header of Gemini CLI and Copilot, and `Bearer ${env:VAR}` in Bob Shell's, which resolve it when they connect.
+Bob Shell expands only the `${env:...}` form and sends a bare `${VAR}` as written, so the server would get the variable's name in place of the token.
 Pointed at the tool's proof placeholder, as `atlassian-mcp`'s is, that variable carries a proof the proxy checks before it injects the account's credential, as for any other tool.
 The loader refuses a `bearer-token-env` that is not one of the tool's own exported `proxy.placeholders`, or a URL whose host is none of its `proxy.auth` domains, so every token a server receives is a proof the proxy checks.
 An entry with `for-each:` is registered once per item of a `proxy.configuration` list, only for an item whose host the proxy serves through a `for-each` auth entry over the same list, which its URL's host must name; the build takes those items from the proxy's own resolution for the template's accounts (design/proxy.md "One entry per server: `for-each` lists").

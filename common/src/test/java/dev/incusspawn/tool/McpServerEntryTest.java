@@ -1,5 +1,7 @@
 package dev.incusspawn.tool;
 
+import dev.incusspawn.incus.Container;
+import dev.incusspawn.incus.IncusClient;
 import io.hyperfoil.tools.jjq.value.JqObject;
 import io.hyperfoil.tools.jjq.value.JqValues;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /** A tool's {@code mcp:} entries (#2206): how they are read, refused, and rendered for each agent. */
 class McpServerEntryTest {
@@ -177,11 +181,10 @@ class McpServerEntryTest {
     }
 
     @Test
-    void geminiCopilotAndBobGetEveryServerInTheirOwnFormWithTheTokenAsAReference() {
+    void geminiAndCopilotGetEveryServerInTheirOwnFormWithTheTokenAsAReference() {
         var mine = "{\"theme\": \"x\", \"mcpServers\": {\"mine\": {\"command\": \"m\"}, \"old\": {}}}";
         assertSame(McpClients.GEMINI, new GeminiSetup().mcpClient());
         assertSame(McpClients.COPILOT, new CopilotSetup().mcpClient());
-        assertSame(McpClients.BOB, new BobSetup().mcpClient());
         var gemini = JqValues.parse(McpClients.mergeServers(mine, "p", List.of(STDIO, HTTP), List.of("old"),
                 McpClients::geminiEntry));
         var servers = (JqObject) ((JqObject) gemini).get("mcpServers");
@@ -189,16 +192,36 @@ class McpServerEntryTest {
         assertTrue(gemini.toJsonString().contains("\"theme\":\"x\""));
         var http = ((JqObject) servers.get("atlassian")).toJsonString();
         assertTrue(http.contains("\"httpUrl\"") && http.contains("Bearer ${ATLASSIAN_MCP_AUTH}"), http);
-        var bob = JqValues.parse(McpClients.mergeServers("{}", "p", List.of(STDIO, HTTP), List.of(),
-                McpClients::bobEntry));
-        var bobServers = (JqObject) ((JqObject) bob).get("mcpServers");
-        var bobHttp = ((JqObject) bobServers.get("atlassian")).toJsonString();
-        assertTrue(bobHttp.contains("\"url\"") && !bobHttp.contains("\"httpUrl\"")
-                && bobHttp.contains("Bearer ${env:ATLASSIAN_MCP_AUTH}"), bobHttp);
         var copilot = JqValues.parse(McpClients.mergeServers("{}", "p", List.of(STDIO, HTTP), List.of(),
                 McpClients::copilotEntry)).toJsonString();
         assertTrue(copilot.contains("\"type\":\"local\"") && copilot.contains("\"type\":\"http\"")
                 && copilot.contains("\"tools\":[\"*\"]"), copilot);
+    }
+
+    /**
+     * Bob Shell reads its servers from {@code ~/.bob/settings/mcp.json}, never from the
+     * {@code mcpServers} of its {@code settings.json}, takes a remote one under {@code url}, and
+     * expands {@code ${env:VAR}} alone: Bob Shell 2.1.0 sent a bare {@code Bearer ${VAR}} as
+     * written (#2868).
+     */
+    @Test
+    void bobGetsItsServersInMcpJsonWithTheTokenAsAnEnvReference() {
+        assertSame(McpClients.BOB, new BobSetup().mcpClient());
+        var ok = new IncusClient.ExecResult(0, "", "");
+        var container = mock(Container.class);
+        when(container.sh(anyString())).thenReturn(ok);
+        when(container.shAsUser(anyString(), anyString())).thenReturn(ok);
+        McpClients.BOB.apply(container, List.of(HTTP), List.of());
+        verify(container).writeFile(eq("/home/agentuser/.bob/settings/mcp.json"), contains("${env:ATLASSIAN_MCP_AUTH}"));
+        verify(container, never()).writeFile(eq(BobSetup.SETTINGS_PATH), anyString());
+        var bob = (JqObject) ((JqObject) JqValues.parse(McpClients.mergeServers("{}", "p", List.of(STDIO, HTTP),
+                List.of(), McpClients::bobEntry))).get("mcpServers");
+        assertEquals("""
+                {"command":"java","args":["-jar","/opt/jasolo/jasolo.jar"],"env":{"JASOLO_GIT_ROOTS":"/home/agentuser/q"}}""",
+                bob.get("jasolo").toJsonString());
+        assertEquals("""
+                {"url":"https://mcp.atlassian.com/v2/mcp","headers":{"Authorization":"Bearer ${env:ATLASSIAN_MCP_AUTH}"}}""",
+                bob.get("atlassian").toJsonString());
     }
 
     /**
