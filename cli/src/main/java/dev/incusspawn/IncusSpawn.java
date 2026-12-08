@@ -31,7 +31,6 @@ public class IncusSpawn {
         // First, as in run(): the poller mode is read once (#2129)
         VirtualThreadPollers.usePlatformThreads();
         // Before any thread logs: a native image cannot look the name up on a virtual thread (#3030)
-        LogHostName.set();
         QuietLogging.apply();
         // Always exit, as Quarkus's main mode did: a stray non-daemon thread must not keep a finished command alive
         System.exit(new IncusSpawn().run(args));
@@ -52,7 +51,6 @@ public class IncusSpawn {
         // Before any virtual thread waits on a socket: the poller mode is read once (#2129)
         VirtualThreadPollers.usePlatformThreads();
         // As in main(): before any thread logs (#3030)
-        LogHostName.set();
         // A report's header band follows the terminal's theme, asked only when one is drawn
         dev.incusspawn.util.Report.themeProbe(dev.incusspawn.tui.TerminalThemeDetector::probeDark);
         try {
