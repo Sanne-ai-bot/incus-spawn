@@ -160,6 +160,10 @@ final class EventLogFold {
         // Best effort: a copy that stays never costs the fold, whose failures count toward an unfolded drop
         try {
             HostFile.removeLeftovers(sums);
+        } catch (IOException | RuntimeException leftover) {
+            // tried again at the next fold
+        }
+        try {
             // The one fixed name an isx before HostFile gave its copy, which nothing else would remove
             Files.deleteIfExists(sums.resolveSibling(sums.getFileName() + ".tmp"));
         } catch (IOException | RuntimeException leftover) {
