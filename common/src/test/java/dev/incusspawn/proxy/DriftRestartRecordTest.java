@@ -2,6 +2,8 @@ package dev.incusspawn.proxy;
 
 import dev.incusspawn.BuildInfo;
 import dev.incusspawn.Environment;
+import dev.incusspawn.util.BuildOutput;
+import dev.incusspawn.util.RecordingOutput;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -11,8 +13,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermissions;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class DriftRestartRecordTest {
 
@@ -93,6 +97,46 @@ class DriftRestartRecordTest {
         Files.createDirectories(Environment.proxyDriftRestartFile().getParent());
         Files.writeString(Environment.proxyDriftRestartFile(), "cliVersion=0.0.2\nsize=not-a-number\n");
         assertNull(DriftRestartRecord.restartAlreadyTried());
+    }
+
+    @Test
+    void aLinkAtTheRecordsNameIsReplacedNeverWrittenThrough() throws IOException {
+        var binary = installedProxy("v1");
+        var record = Environment.proxyDriftRestartFile();
+        Files.createDirectories(record.getParent());
+        var elsewhere = Files.writeString(tempDir.resolve("elsewhere"), "someone else's file\n");
+        Files.createSymbolicLink(record, elsewhere);
+
+        DriftRestartRecord.write(binary.toString());
+
+        assertEquals("someone else's file\n", Files.readString(elsewhere));
+        assertFalse(Files.isSymbolicLink(record));
+        assertTrue(recordedFor(binary));
+    }
+
+    /** A record that cannot be written means the next command restarts the proxy again: said, with what fixes it (#3114). */
+    @Test
+    void aRecordThatCannotBeWrittenSaysTheProxyMayRestartAgainAndWhatFixesIt() throws IOException {
+        assumeFalse("root".equals(System.getProperty("user.name")), "root is refused nothing by a mode");
+        var binary = installedProxy("v1");
+        var dir = Environment.proxyDriftRestartFile().getParent();
+        Files.createDirectories(dir);
+        Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("r-x------"));
+        var said = new RecordingOutput();
+        try (var ignored = BuildOutput.bind(said)) {
+            DriftRestartRecord.write(binary.toString());
+        } finally {
+            Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
+        }
+
+        assertEquals(1, said.events().size(), said.events().toString());
+        var warning = said.events().getFirst();
+        assertEquals(RecordingOutput.Kind.WARN, warning.kind());
+        assertTrue(warning.msg().contains("may restart it again"), warning.msg());
+        assertEquals(1, warning.details().size(), warning.details().toString());
+        assertTrue(warning.details().getFirst().contains("chmod u+rwx '" + dir.toRealPath() + "'"),
+                warning.details().getFirst());
+        assertFalse(Files.exists(Environment.proxyDriftRestartFile()));
     }
 
     @Test

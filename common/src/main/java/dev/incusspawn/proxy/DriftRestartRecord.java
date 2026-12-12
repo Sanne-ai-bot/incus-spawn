@@ -2,6 +2,9 @@ package dev.incusspawn.proxy;
 
 import dev.incusspawn.BuildInfo;
 import dev.incusspawn.Environment;
+import dev.incusspawn.OwnDirectory;
+import dev.incusspawn.util.BuildOutput;
+import dev.incusspawn.util.HostFile;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -95,18 +98,27 @@ final class DriftRestartRecord {
         return recorded.equals(Stamp.of(cli, ProxyService.resolveProxyBinaryPath())) ? recorded : null;
     }
 
+    private static final String NOT_NOTED = "isx could not note that it restarted the proxy, so the next isx command"
+            + " may restart it again and cut each instance's connections once more";
+
     /**
      * Record that the service was just started onto {@code proxyBin} by this CLI. Callers must
-     * know the service files exec {@code proxyBin}. Best effort: losing the record costs one more
-     * restart, never correctness.
+     * know the service files exec {@code proxyBin}. Replaced whole and durably: a record a crash
+     * emptied would cost the restart, and every instance's connections, it exists to save. One
+     * that cannot be written is warned about, since that restart then comes on the next command.
      */
     static void write(String proxyBin) {
         var stamp = Stamp.of(BuildInfo.instance(), proxyBin);
         if (stamp == null) return;
+        var file = Environment.proxyDriftRestartFile();
         try {
-            var file = Environment.proxyDriftRestartFile();
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, stamp.serialize());
-        } catch (Exception ignored) {}
+            OwnDirectory.create(file.getParent());
+            HostFile.at(file).durable().notFollowingLinks().ownerOnly().replace(stamp.serialize());
+        } catch (IOException e) {
+            BuildOutput.warn(NOT_NOTED, HostFile.failure("write", file, e).getMessage());
+        } catch (RuntimeException e) {
+            // The proxy has already restarted: a record that could not be written never fails the command that did it
+            BuildOutput.warn(NOT_NOTED, String.valueOf(e.getMessage()));
+        }
     }
 }

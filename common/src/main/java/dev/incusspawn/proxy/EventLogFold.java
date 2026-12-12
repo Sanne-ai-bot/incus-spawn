@@ -1,5 +1,6 @@
 package dev.incusspawn.proxy;
 
+import dev.incusspawn.util.HostFile;
 import io.hyperfoil.tools.jjq.value.JqObject;
 import io.hyperfoil.tools.jjq.value.JqValue;
 import io.hyperfoil.tools.jjq.value.JqValues;
@@ -12,8 +13,6 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
@@ -35,9 +34,9 @@ import java.util.TreeMap;
  * the instance and task lines of a later isx, is few and says what ties an instance to its work, so it is
  * kept as written. Keys are ids, never labels: what a purpose or a task is called is read at read time.
  *
- * <p>A fold writes a temporary file and renames it over the aggregate, and only then does the caller replace
- * the folded file, so a failure loses nothing. A {@code folded} marker holds the SHA-256 of each file
- * folded, so a file that survived a crash between the rename and its replacement is not summed twice.
+ * <p>A fold replaces the aggregate whole and durably through {@code HostFile}, and only then does the caller
+ * replace the folded file, so neither a failure nor a power loss loses anything. A {@code folded} marker
+ * holds the SHA-256 of each file folded, so a file that survived a crash between the rename and its replacement is not summed twice.
  * Rows older than {@link #RETAIN_DAYS} are dropped, as the aggregate otherwise grows by days times instances.
  */
 final class EventLogFold {
@@ -86,8 +85,10 @@ final class EventLogFold {
         var markers = new ArrayList<String>();
         var cutoff = now.minus(RETAIN_DAYS, ChronoUnit.DAYS);
 
-        if (Files.exists(sums)) {
-            for (var text : lines(Files.readAllBytes(sums))) {
+        // Absent only when nothing is there: an aggregate that cannot be read fails the fold, never replaced unread
+        var existing = HostFile.readIfPresent(sums);
+        if (existing.isPresent()) {
+            for (var text : lines(existing.get())) {
                 JqValue line;
                 try {
                     line = JqValues.parseStrict(text);
@@ -155,25 +156,12 @@ final class EventLogFold {
         });
         for (var m : markers.subList(Math.max(0, markers.size() - MARKERS), markers.size())) out.append(m).append('\n');
 
-        var tmp = sums.resolveSibling(sums.getFileName() + ".tmp");
-        Files.deleteIfExists(tmp);
-        Files.createFile(tmp, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
-        try {
-            try (var ch = java.nio.channels.FileChannel.open(tmp, java.nio.file.StandardOpenOption.WRITE)) {
-                writeFully(ch, java.nio.ByteBuffer.wrap(out.toString().getBytes(StandardCharsets.UTF_8)));
-                ch.force(true); // on disk before the rename and the deletion that follows
-            }
-            Files.move(tmp, sums, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException | RuntimeException e) {
-            Files.deleteIfExists(tmp);
-            throw e;
-        }
-    }
-
-    static void writeFully(java.nio.channels.WritableByteChannel ch, java.nio.ByteBuffer buf) throws IOException {
-        while (buf.hasRemaining()) {
-            ch.write(buf);
-        }
+        // The proxy's one writer thread is the only one to fold this log, so no copy is another write's
+        HostFile.removeLeftovers(sums);
+        // The one fixed name an isx before HostFile gave its copy, which nothing else would remove
+        Files.deleteIfExists(sums.resolveSibling(sums.getFileName() + ".tmp"));
+        // Durable: the caller replaces the folded file next, so the aggregate holding it must be on disk first
+        HostFile.at(sums).durable().notFollowingLinks().ownerOnly().replace(out.toString());
     }
 
     private static boolean olderThan(String text, Instant cutoff) {

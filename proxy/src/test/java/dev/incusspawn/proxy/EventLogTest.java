@@ -221,4 +221,22 @@ class EventLogTest {
         }
         assertTrue(total < 4096L * (EventLog.KEPT + 1 + 2 * EventLog.MAX_FOLD_FAILURES), "bounded: " + total);
     }
+
+    /** A fold's temporary copy is named per write, so the next fold removes one a crash left, never letting them pile up. */
+    @Test
+    void aCopyACrashLeftBesideTheAggregateIsRemovedByTheNextFold() throws Exception {
+        var file = dir.resolve("events.jsonl");
+        var old = dir.resolve("events.jsonl.4");
+        Files.writeString(old, "{\"t\":\"2026-01-01T00:00:00Z\",\"kind\":\"model\",\"instance\":\"w\","
+                + "\"incarnation\":\"i\",\"model\":\"m\",\"status\":200,\"output_tokens\":5}\n");
+        var leftover = Files.writeString(dir.resolve(".events.jsonl.sums.4821.tmp"), "half an aggregate");
+        var anothers = Files.writeString(dir.resolve(".events.jsonl.4821.tmp"), "not the aggregate's");
+
+        EventLogFold.fold(file, old, Instant.parse("2026-02-01T00:00:00Z"));
+
+        assertFalse(Files.exists(leftover));
+        assertTrue(Files.exists(anothers), "another file's copy is not the aggregate's to remove");
+        assertEquals("rw-------", PosixFilePermissions.toString(
+                Files.getPosixFilePermissions(dir.resolve("events.jsonl.sums"))));
+    }
 }

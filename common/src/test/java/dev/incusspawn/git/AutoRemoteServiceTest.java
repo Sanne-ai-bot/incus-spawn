@@ -13,10 +13,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 
 import static dev.incusspawn.git.GitTestUtils.runGit;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -262,6 +264,31 @@ class AutoRemoteServiceTest {
         assertThat(said.events()).hasSize(1);
         assertThat(said.events().getFirst().kind()).isEqualTo(RecordingOutput.Kind.WARN);
         assertThat(said.events().getFirst().msg()).startsWith("could not read host-source remote cleanup record: ");
+    }
+
+    /**
+     * A record directory that cannot be searched is not taken for no record (#3114): a cleanup that went on
+     * without it would leave the remotes it names, so it warns with what fixes the directory.
+     */
+    @Test
+    void aCleanupRecordThatCannotBeReadIsNeverTakenForNone() throws Exception {
+        assumeFalse("root".equals(System.getProperty("user.name")), "root is refused nothing by a mode");
+        var record = HostRepoSources.cleanupFile("old-inst");
+        Files.createDirectories(record.getParent());
+        Files.writeString(record, "{}");
+        Files.setPosixFilePermissions(record.getParent(), PosixFilePermissions.fromString("rw-------"));
+        var said = new RecordingOutput();
+        try {
+            AutoRemoteService.removeRemotes("old-inst", said);
+        } finally {
+            Files.setPosixFilePermissions(record.getParent(), PosixFilePermissions.fromString("rwx------"));
+        }
+
+        assertThat(said.warnings()).hasSize(1);
+        assertThat(said.warnings().getFirst())
+                .startsWith("could not read host-source remote cleanup record: ")
+                .contains("chmod u+rwx '" + record.getParent().toRealPath() + "'");
+        assertThat(record).exists();
     }
 
     private static io.hyperfoil.tools.jjq.value.JqValue instance(String template, String sources) {
