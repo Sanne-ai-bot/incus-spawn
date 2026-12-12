@@ -1045,8 +1045,9 @@ public class InitCommand extends BaseCommand {
      */
     int runContinuation(List<String> command) {
         BuildOutput.releaseTerminal();
+        // A signal to this process alone must not leave the continuation running on the terminal, as for any command (#2167)
         var ready = Subprocess.interactive(command).unbounded(GroupContinuation.UNBOUNDED).wholeTerminal()
-                .env(CONTINUED_ENV, "1");
+                .env(CONTINUED_ENV, "1").onIsxExit(GroupContinuation::stopAndWait);
         if (answers != null) ready.env(ANSWERS_ENV, answers.encode());
         return switch (ready.run()) {
             case Subprocess.Outcome.Exited exited -> exited.code();
