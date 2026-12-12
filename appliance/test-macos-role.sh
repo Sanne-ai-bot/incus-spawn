@@ -431,7 +431,8 @@ require 'retry_download_outage isx build tpl-minimal --yes > "$WORK/build-minima
 # here usually take 12 to 21 s, with outliers of 53 s and 107 s that point to slow mirrors.
 # At 128 KiB/s dnf drops such a mirror after 30 s and takes the next one. The floor is per
 # transfer, and dnf runs several at once on one link: the 107 s run moved about 210 KB/s on each
-# of its two metadata transfers, and must still pass. At the floor, 45 MB takes about 3 minutes.
+# of its two metadata transfers, and must still pass. On each of two transfers at the floor, 45 MB
+# takes about 3 minutes.
 # The setting is the test's and only the test's: tpl-macos-role inherits it from
 # tpl-minimal, and isx sets none.
 printf '[main]\nminrate=131072\n' > "$WORK/ci-minrate.conf"
