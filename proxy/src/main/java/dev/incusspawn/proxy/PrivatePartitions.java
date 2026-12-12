@@ -1,6 +1,7 @@
 package dev.incusspawn.proxy;
 
 import dev.incusspawn.OwnDirectory;
+import dev.incusspawn.util.HostFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -28,6 +29,8 @@ final class PrivatePartitions {
 
     private static final String KEY_FILE = ".key";
     private static final int KEY_BYTES = 32;
+    /** How old a copy of the key must be before it is taken for a crash's, not another proxy's create under way. */
+    private static final java.time.Duration STALE = java.time.Duration.ofHours(1);
     private static final Set<PosixFilePermission> OWNER_ONLY_DIR = PosixFilePermissions.fromString("rwx------");
 
     private PrivatePartitions() {}
@@ -94,20 +97,14 @@ final class PrivatePartitions {
                         .setPermissions(OWNER_ONLY_DIR);
             }
             OwnDirectory.require(dir, uid, null, "the proxy");
-            if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+            // Made only on proof that nothing is there: a key this user cannot look at is refused, never replaced
+            if (HostFile.isAbsent(file)) {
                 var key = new byte[KEY_BYTES];
                 new SecureRandom().nextBytes(key);
-                var temporary = OwnDirectory.isPosix(dir)
-                        ? Files.createTempFile(dir, KEY_FILE, ".tmp", PosixFilePermissions.asFileAttribute(OwnDirectory.OWNER_ONLY_FILE))
-                        : Files.createTempFile(dir, KEY_FILE, ".tmp");
-                try {
-                    Files.write(temporary, key);
-                    Files.createLink(file, temporary);
-                } catch (FileAlreadyExistsException e) {
-                    // Another proxy made it first: read theirs
-                } finally {
-                    Files.deleteIfExists(temporary);
-                }
+                // A crash after the link left a second name for a key that was since deleted
+                HostFile.removeLeftovers(file, STALE);
+                // Linked into place, never replacing: of two proxies making it at once, both read the first
+                HostFile.at(file).durable().notFollowingLinks().ownerOnly().createOnce(key);
             }
             byte[] key;
             try {

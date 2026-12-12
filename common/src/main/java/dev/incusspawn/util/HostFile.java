@@ -23,6 +23,7 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Optional;
 import java.util.Set;
@@ -687,6 +688,17 @@ public final class HostFile {
      * does not keep the others: every one is tried, and the first failure is thrown after.
      */
     public static void removeLeftovers(Path file) throws IOException {
+        removeLeftovers(file, null);
+    }
+
+    /**
+     * As {@link #removeLeftovers(Path)}, for a caller that no lock serializes with the other
+     * writers of {@code file}, such as two proxies making the same secret: only a copy last
+     * modified at least {@code olderThan} ago is deleted, so a write under way elsewhere keeps its
+     * copy. A {@link Write#createOnce} cut off after its link leaves a second name for the file it
+     * made, which deleting the file to make a new one would leave on disk.
+     */
+    public static void removeLeftovers(Path file, Duration olderThan) throws IOException {
         var dir = file.toAbsolutePath().getParent();
         if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return;
         var prefix = temporaryPrefix(file);
@@ -695,7 +707,12 @@ public final class HostFile {
             for (var entry : entries) {
                 if (!isTemporaryCopy(entry.getFileName().toString(), prefix)) continue;
                 try {
-                    Files.deleteIfExists(entry);
+                    if (olderThan == null || Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS).toMillis()
+                            <= System.currentTimeMillis() - olderThan.toMillis()) {
+                        Files.deleteIfExists(entry);
+                    }
+                } catch (NoSuchFileException finished) {
+                    // Its write ended and removed it between the listing and the look
                 } catch (IOException e) {
                     if (first == null) first = e;
                     else first.addSuppressed(e);

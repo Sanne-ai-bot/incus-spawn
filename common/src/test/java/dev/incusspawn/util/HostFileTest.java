@@ -11,6 +11,8 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -161,6 +163,17 @@ class HostFileTest {
         HostFile.removeLeftovers(file);
         assertEquals(others.stream().sorted().toList(), temporaries(dir).stream().sorted().toList(),
                 "only this file's own copies go");
+    }
+
+    @Test
+    void aCopyAnotherWriterMayStillBeMakingIsLeftWhenNoLockIsHeld() throws Exception {
+        var file = dir.resolve("work.secret");
+        var stale = Files.writeString(dir.resolve(HostFile.temporaryPrefix(file) + "1.tmp"), "a second name for a secret");
+        Files.setLastModifiedTime(stale, FileTime.fromMillis(System.currentTimeMillis() - 7_200_000L));
+        var fresh = Files.writeString(dir.resolve(HostFile.temporaryPrefix(file) + "2.tmp"), "being written");
+        HostFile.removeLeftovers(file, Duration.ofHours(1));
+        assertFalse(Files.exists(stale), "a crash's copy goes");
+        assertTrue(Files.exists(fresh), "one another process may still be writing is left alone");
     }
 
     @Test

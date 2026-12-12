@@ -43,13 +43,25 @@ The fold removes a crash's temporary copies of the aggregate before it writes, s
 A copy it cannot remove does not fail the fold, so it never counts toward deleting a rolled file unfolded; a failed read of that file or of the aggregate, or a failed write of the aggregate, does.
 A drift record that cannot be written is warned about, since the next command may then restart the proxy.
 
+**A file made once takes `createOnce`.**
+These are files whose first copy must stay: the secret a host route's controller checks, the private Maven cache's key, a new template or tool definition, the example template init writes, and the archive a reset writes before it deletes.
+Replacing one would cut off a controller, orphan the cache's partitions, or overwrite what a person wrote, so each is linked into place and never replaces what is there.
+Each is `durable()`, since it is written once and what depends on it, a controller's request or the deletes of a reset, comes after.
+The secret and the key are `ownerOnly()` and made only when `isAbsent` proves nothing is there, so one this user cannot look at is refused with its advice, never made again.
+A definition is `readable()`, as a default umask left it, since it holds no secret and a project may share it.
+All of them are `notFollowingLinks()`: a link planted in a project's `.incus-spawn/` or the directory a reset runs in may lead anywhere.
+A link among the user's own templates may lead into a dotfiles checkout not cloned yet, and writing through it would make the checkout's directory before its clone does.
+So the example template init writes is skipped when a link is at its name, and a built-in's override is refused with HostFile's advice.
+Two proxies may make a secret or a key at once with no lock between them, so a crash's copies are removed only once they are an hour old (`HostFile.removeLeftovers(file, olderThan)`).
+A copy a crash left after its link is a second name for the live secret, which deleting the secret to rotate it would otherwise leave on the disk.
+
 **A read never takes unreadable for missing.**
 `readIfPresent` answers empty only on `NoSuchFileException`, and `isAbsent` is true only then; every other failure is thrown.
 A directory on the path that is a link to a missing target fails too, rather than reading as absence.
 A link whose target is missing is an error too: its target is a file the person keeps elsewhere, such as in a dotfiles checkout not there yet.
 `Files.exists` answers false when it cannot tell, so it is not proof that a file is gone.
 Code that makes again a file others rely on, such as the CA, the SSH key or a host route secret, must hold that proof first, or a read that succeeded and showed the content broken.
-The CA, SSH key and host route secret paths do not yet: they still test `Files.exists`, and move onto `HostFile` in the later steps of #3114.
+The CA and SSH key paths do not yet: they still test `Files.exists`, and move onto `HostFile` in the later steps of #3114.
 Where another program does the read, such as `ssh-keygen`, `requireReadable` checks with `access(2)` first, since that program's failure would not say why.
 Where Java reads, its `AccessDeniedException` already answers, and a check beforehand is a race that also says yes under root.
 
