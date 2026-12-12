@@ -156,10 +156,15 @@ final class EventLogFold {
         });
         for (var m : markers.subList(Math.max(0, markers.size() - MARKERS), markers.size())) out.append(m).append('\n');
 
-        // The proxy's one writer thread is the only one to fold this log, so no copy is another write's
-        HostFile.removeLeftovers(sums);
-        // The one fixed name an isx before HostFile gave its copy, which nothing else would remove
-        Files.deleteIfExists(sums.resolveSibling(sums.getFileName() + ".tmp"));
+        // The proxy's one writer thread is the only one to fold this log, so no copy is another write's.
+        // Best effort: a copy that stays never costs the fold, whose failures count toward an unfolded drop
+        try {
+            HostFile.removeLeftovers(sums);
+            // The one fixed name an isx before HostFile gave its copy, which nothing else would remove
+            Files.deleteIfExists(sums.resolveSibling(sums.getFileName() + ".tmp"));
+        } catch (IOException | RuntimeException leftover) {
+            // tried again at the next fold
+        }
         // Durable: the caller replaces the folded file next, so the aggregate holding it must be on disk first
         HostFile.at(sums).durable().notFollowingLinks().ownerOnly().replace(out.toString());
     }

@@ -114,9 +114,9 @@ class DriftRestartRecordTest {
         assertTrue(recordedFor(binary));
     }
 
-    /** A record that cannot be written means the next command restarts the proxy again: said, with what fixes it (#3114). */
+    /** A record that cannot be written means the next command may restart the proxy: said, with what fixes it (#3114). */
     @Test
-    void aRecordThatCannotBeWrittenSaysTheProxyMayRestartAgainAndWhatFixesIt() throws IOException {
+    void aRecordThatCannotBeWrittenSaysTheProxyMayRestartAndWhatFixesIt() throws IOException {
         assumeFalse("root".equals(System.getProperty("user.name")), "root is refused nothing by a mode");
         var binary = installedProxy("v1");
         var dir = Environment.proxyDriftRestartFile().getParent();
@@ -132,7 +132,7 @@ class DriftRestartRecordTest {
         assertEquals(1, said.events().size(), said.events().toString());
         var warning = said.events().getFirst();
         assertEquals(RecordingOutput.Kind.WARN, warning.kind());
-        assertTrue(warning.msg().contains("may restart it again"), warning.msg());
+        assertTrue(warning.msg().contains("may restart the proxy"), warning.msg());
         assertEquals(1, warning.details().size(), warning.details().toString());
         assertTrue(warning.details().getFirst().contains("chmod u+rwx '" + dir.toRealPath() + "'"),
                 warning.details().getFirst());

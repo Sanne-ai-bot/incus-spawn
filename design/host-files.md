@@ -40,7 +40,8 @@ Each is written before what depends on it, the remote added or the folded file d
 None has a reason to be a link, and each is its owner's alone.
 The cleanup record and the aggregate are read with `readIfPresent`, so one that cannot be read is never rewritten without what it held.
 The fold removes a crash's temporary copies of the aggregate before it writes, since the proxy's one writer thread is the only one to fold its log.
-A drift record that cannot be written is warned about, since the next command then restarts the proxy again.
+A copy it cannot remove does not fail the fold, so only a failed read or write of the aggregate counts toward deleting a file unfolded.
+A drift record that cannot be written is warned about, since the next command may then restart the proxy.
 
 **A read never takes unreadable for missing.**
 `readIfPresent` answers empty only on `NoSuchFileException`, and `isAbsent` is true only then; every other failure is thrown.

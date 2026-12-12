@@ -98,14 +98,14 @@ final class DriftRestartRecord {
         return recorded.equals(Stamp.of(cli, ProxyService.resolveProxyBinaryPath())) ? recorded : null;
     }
 
-    private static final String NOT_NOTED = "isx could not note that it restarted the proxy, so the next isx command"
-            + " may restart it again and cut each instance's connections once more";
+    private static final String NOT_NOTED = "isx could not note which proxy it started, so the next isx command"
+            + " may restart the proxy and cut each instance's connections";
 
     /**
      * Record that the service was just started onto {@code proxyBin} by this CLI. Callers must
      * know the service files exec {@code proxyBin}. Replaced whole and durably: a record a crash
      * emptied would cost the restart, and every instance's connections, it exists to save. One
-     * that cannot be written is warned about, since that restart then comes on the next command.
+     * that cannot be written is warned about, since the next command may then restart the proxy.
      */
     static void write(String proxyBin) {
         var stamp = Stamp.of(BuildInfo.instance(), proxyBin);
@@ -118,7 +118,7 @@ final class DriftRestartRecord {
             BuildOutput.warn(NOT_NOTED, HostFile.failure("write", file, e).getMessage());
         } catch (RuntimeException e) {
             // The proxy has already restarted: a record that could not be written never fails the command that did it
-            BuildOutput.warn(NOT_NOTED, String.valueOf(e.getMessage()));
+            BuildOutput.warn(NOT_NOTED, e.toString());
         }
     }
 }
