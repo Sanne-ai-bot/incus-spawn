@@ -37,8 +37,6 @@ class HostFileGateTest {
 
     private static final String HELPER = "common/src/main/java/dev/incusspawn/util/HostFile.java";
 
-    /** A record isx relies on, replaced by hand without the directory sync; moves to {@code HostFile} durable. */
-    private static final String RECORD = "a record isx relies on, replaced by hand without the directory sync (#3114)";
     /** Created once by hand; moves to {@code HostFile.createOnce}. */
     private static final String CREATED_ONCE = "created once by hand (#3114 group C)";
     /** Read by another program and rewritten in place; moves to {@code HostFile} with its mode. */
@@ -66,15 +64,12 @@ class HostFileGateTest {
                     "points System.out at standard error's descriptor, not at a file"),
             Map.entry("common/src/main/java/dev/incusspawn/Environment.java", READ_BY_ANOTHER),
             Map.entry("common/src/main/java/dev/incusspawn/git/GitPreparation.java", STAGING),
-            Map.entry("common/src/main/java/dev/incusspawn/git/HostRepoSources.java", RECORD),
             Map.entry("common/src/main/java/dev/incusspawn/git/PreparationCache.java", STAGING),
             Map.entry("common/src/main/java/dev/incusspawn/incus/VmAgentFailure.java", LOG),
             Map.entry("common/src/main/java/dev/incusspawn/lifecycle/HcIntegration.java", READ_BY_ANOTHER),
             Map.entry("common/src/main/java/dev/incusspawn/lifecycle/HerdrIntegration.java", READ_BY_ANOTHER),
             Map.entry("common/src/main/java/dev/incusspawn/lifecycle/RexIntegration.java", READ_BY_ANOTHER),
             Map.entry("common/src/main/java/dev/incusspawn/proxy/ApiTrafficLog.java", LOG),
-            Map.entry("common/src/main/java/dev/incusspawn/proxy/DriftRestartRecord.java", RECORD),
-            Map.entry("common/src/main/java/dev/incusspawn/proxy/EventLogFold.java", RECORD),
             Map.entry("common/src/main/java/dev/incusspawn/proxy/HostRouteSecret.java", CREATED_ONCE),
             Map.entry("common/src/main/java/dev/incusspawn/proxy/ProxyConfig.java", ROOT_OWNED),
             Map.entry("common/src/main/java/dev/incusspawn/proxy/ProxyLog.java", LOG),

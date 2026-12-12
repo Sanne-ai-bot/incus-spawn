@@ -33,6 +33,15 @@ Each is its owner's alone, since several hold what a guest or a model said.
 A write that fails is not reported, since the next run makes the file again, with two exceptions.
 The merged summaries say so, naming the instance before the `HostFile.Failure` as it is, and a skill pack's list that cannot be written fails the fetch that made it.
 
+**A record isx relies on takes `durable().notFollowingLinks().ownerOnly()`.**
+These are isx's own records of what it did, which it cannot learn again: which host repositories hold an instance's remotes, which proxy binary the service was last restarted onto, and the event log's aggregate.
+A lost one costs more than a sync: remotes nobody can find to remove, a proxy restart that cuts every instance's connections, or the token counts of a folded file.
+Each is written before what depends on it, the remote added or the folded file deleted, so its write must reach the disk first.
+None has a reason to be a link, and each is its owner's alone.
+The cleanup record and the aggregate are read with `readIfPresent`, so one that cannot be read is never rewritten without what it held.
+The fold removes a crash's temporary copies of the aggregate before it writes, since the proxy's one writer thread is the only one to fold its log.
+A drift record that cannot be written is warned about, since the next command then restarts the proxy again.
+
 **A read never takes unreadable for missing.**
 `readIfPresent` answers empty only on `NoSuchFileException`, and `isAbsent` is true only then; every other failure is thrown.
 A directory on the path that is a link to a missing target fails too, rather than reading as absence.

@@ -1,13 +1,14 @@
 package dev.incusspawn.git;
 
 import dev.incusspawn.Environment;
+import dev.incusspawn.OwnDirectory;
 import dev.incusspawn.incus.IncusClient;
 import dev.incusspawn.incus.Metadata;
 import io.hyperfoil.tools.jjq.value.JqObject;
 import io.hyperfoil.tools.jjq.value.JqValues;
+import dev.incusspawn.util.HostFile;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -43,24 +44,25 @@ public final class HostRepoSources {
         return Environment.dataDir().resolve("git-remotes").resolve(PreparationGit.hash(instance) + ".json");
     }
 
+    /**
+     * The host repositories {@code instance}'s remotes were added to; empty only when no record is
+     * there, since a record that cannot be read would otherwise be rewritten without them.
+     */
     static Map<String, String> remembered(String instance) throws IOException {
-        var file = cleanupFile(instance);
-        return Files.exists(file) ? parse(Files.readString(file)) : new LinkedHashMap<>();
+        return HostFile.readStringIfPresent(cleanupFile(instance))
+                .map(HostRepoSources::parse).orElseGet(LinkedHashMap::new);
     }
 
-    /** Record before adding the remote, so interruption cannot leave an undiscoverable remote. */
+    /**
+     * Record before adding the remote, so interruption cannot leave an undiscoverable remote:
+     * durably, as a power loss after the remote was added must not lose the record of it.
+     */
     static void remember(String instance, Path source) throws IOException {
         var file = cleanupFile(instance);
-        Files.createDirectories(file.getParent());
+        OwnDirectory.create(file.getParent());
         var paths = remembered(instance);
         paths.put(source.toString(), source.toString());
-        var temporary = Files.createTempFile(file.getParent(), "remotes-", ".json");
-        try {
-            Files.writeString(temporary, JqValues.serialize(JqValues.fromJavaObject(paths)));
-            Files.move(temporary, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-        } finally {
-            Files.deleteIfExists(temporary);
-        }
+        HostFile.at(file).durable().notFollowingLinks().ownerOnly()
+                .replace(JqValues.serialize(JqValues.fromJavaObject(paths)));
     }
 }
