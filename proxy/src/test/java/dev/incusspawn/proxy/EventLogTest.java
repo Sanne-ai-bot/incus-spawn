@@ -239,4 +239,22 @@ class EventLogTest {
         assertEquals("rw-------", PosixFilePermissions.toString(
                 Files.getPosixFilePermissions(dir.resolve("events.jsonl.sums"))));
     }
+
+    /** A copy that cannot be removed never fails the fold, so it never counts toward deleting a rolled file unfolded. */
+    @Test
+    void aLeftoverThatCannotBeRemovedDoesNotFailTheFold() throws Exception {
+        var file = dir.resolve("events.jsonl");
+        var old = dir.resolve("events.jsonl.4");
+        Files.writeString(old, "{\"t\":\"2026-01-01T00:00:00Z\",\"kind\":\"model\",\"instance\":\"w\","
+                + "\"incarnation\":\"i\",\"model\":\"m\",\"status\":200,\"output_tokens\":5}\n");
+        // A directory that is not empty cannot be deleted, at a new copy's name and at the old fixed one
+        var stuck = Files.createDirectories(dir.resolve(".events.jsonl.sums.4821.tmp/inside"));
+        var legacy = Files.createDirectories(dir.resolve("events.jsonl.sums.tmp/inside"));
+
+        EventLogFold.fold(file, old, Instant.parse("2026-02-01T00:00:00Z"));
+
+        assertTrue(Files.exists(stuck) && Files.exists(legacy), "neither could be removed");
+        Files.delete(old); // as the caller does once the fold returned
+        assertEquals(1, EventLogReader.read(file).of("w", "i").modelCalls());
+    }
 }
