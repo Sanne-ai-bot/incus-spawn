@@ -33,6 +33,11 @@ public final class SessionProbe {
         return fields.length == 2 && fields[0].equals(fields[1]);
     }
 
+    /** Stops what {@link OwnSession#start} still tracks, as isx's exit hook does, for a test outside this package. */
+    public static void stopAsIsxExits() {
+        OwnSession.stopRunning();
+    }
+
     /** Without setsid or perl the command is left as it is. */
     public static void assumeSession() throws Exception {
         assumeTrue(OwnSession.available(), "no setsid or /usr/bin/perl");
