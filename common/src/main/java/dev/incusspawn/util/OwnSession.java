@@ -138,13 +138,21 @@ public final class OwnSession {
      * restores the flag once its own cleanup is done.
      */
     public static boolean stop(List<Process> processes) {
+        return stop(processes, Duration.ofMillis(TERM_MILLIS));
+    }
+
+    /**
+     * {@link #stop(List)}, with {@code grace} after the SIGTERM rather than the usual two seconds,
+     * for a process whose own shutdown takes longer and must not be cut short.
+     */
+    public static boolean stop(List<Process> processes, Duration grace) {
         var tree = new ArrayList<ProcessHandle>();
         for (var process : processes) {
             tree.addAll(process.descendants().toList());
             tree.add(process.toHandle());
         }
         tree.forEach(ProcessHandle::destroy);
-        boolean interrupted = awaitExit(tree, TERM_MILLIS);
+        boolean interrupted = awaitExit(tree, grace.toMillis());
         // What a member started during the SIGTERM grace, a shell's next command, is listed now, while it is still in the tree
         for (var member : List.copyOf(tree)) {
             if (!member.isAlive()) continue;
