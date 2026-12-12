@@ -425,6 +425,17 @@ watch_build() {
 }
 # A github.com outage outlasting isx's own download retries runs it again (#2042)
 require 'retry_download_outage isx build tpl-minimal --yes > "$WORK/build-minimal.log" 2>&1' "built tpl-minimal through the tunnel" "see build-minimal.log"
+# The next build's first dnf loads about 45 MB of Fedora metadata from a mirror the metalink
+# picks. dnf leaves a mirror only once it serves under its minrate, 1000 bytes/s by default, for
+# 30 s, so a mirror trickling at 75 KB/s holds the build for isx()'s whole 600 s (#3085). Builds
+# here usually take 12 to 21 s, with outliers of 53 s and 107 s that point to slow mirrors.
+# At 256 KiB/s dnf drops such a mirror after 30 s and takes the next one. The floor is per
+# transfer, and dnf runs several at once on one link, so it stays well under a healthy mirror's
+# share. The setting is the test's and only the test's: tpl-macos-role inherits it from
+# tpl-minimal, and isx sets none.
+printf '[main]\nminrate=262144\n' > "$WORK/ci-minrate.conf"
+require 'incus_ file push -q -p --uid 0 --gid 0 --mode 0644 "$WORK/ci-minrate.conf" tpl-minimal/etc/dnf/libdnf5.conf.d/ci-minrate.conf' \
+    "gave tpl-minimal's dnf a minimum mirror speed"
 # Its status is kept: the failure message's grep runs before require does.
 watch_build tpl-macos-role 2>/dev/null &
 WATCH=$!
