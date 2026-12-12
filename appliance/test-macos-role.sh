@@ -429,11 +429,12 @@ require 'retry_download_outage isx build tpl-minimal --yes > "$WORK/build-minima
 # picks. dnf leaves a mirror only once it serves under its minrate, 1000 bytes/s by default, for
 # 30 s, so a mirror trickling at 75 KB/s holds the build for isx()'s whole 600 s (#3085). Builds
 # here usually take 12 to 21 s, with outliers of 53 s and 107 s that point to slow mirrors.
-# At 256 KiB/s dnf drops such a mirror after 30 s and takes the next one. The floor is per
-# transfer, and dnf runs several at once on one link, so it stays well under a healthy mirror's
-# share. The setting is the test's and only the test's: tpl-macos-role inherits it from
+# At 128 KiB/s dnf drops such a mirror after 30 s and takes the next one. The floor is per
+# transfer, and dnf runs several at once on one link: the 107 s run moved about 210 KB/s on each
+# of its two metadata transfers, and must still pass. At the floor, 45 MB takes about 3 minutes.
+# The setting is the test's and only the test's: tpl-macos-role inherits it from
 # tpl-minimal, and isx sets none.
-printf '[main]\nminrate=262144\n' > "$WORK/ci-minrate.conf"
+printf '[main]\nminrate=131072\n' > "$WORK/ci-minrate.conf"
 require 'incus_ file push -q -p --uid 0 --gid 0 --mode 0644 "$WORK/ci-minrate.conf" tpl-minimal/etc/dnf/libdnf5.conf.d/ci-minrate.conf' \
     "gave tpl-minimal's dnf a minimum mirror speed"
 # Its status is kept: the failure message's grep runs before require does.
