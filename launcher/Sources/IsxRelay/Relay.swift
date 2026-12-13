@@ -813,6 +813,9 @@ private final class Reactor: @unchecked Sendable {
         Relay.noSigPipe(client)
         Relay.noSigPipe(guest)
         Relay.hostBuffers(client)
+        // EXPERIMENT (#3198): an upload writes to the framework's descriptor, so give it the same
+        // send buffer as the client's. Kept only if the Mac measures a gain.
+        Relay.hostBuffers(guest)
         Relay.nonBlocking(client)
         Relay.nonBlocking(guest)
         let conn = Connection(client: client, guest: guest, hasRoom: hasRoom)
