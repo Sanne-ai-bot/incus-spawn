@@ -237,6 +237,12 @@ class McpClientRegistrationTest {
                         .map(d -> Path.of(d, program)).filter(Files::isExecutable).findFirst().orElseThrow();
                 Files.createSymbolicLink(bin.resolve(program), found.toRealPath());
             }
+            // As macOS's readlink -f does, fail on a path that is not there, which GNU's resolves
+            var gnuReadlink = Files.readSymbolicLink(bin.resolve("readlink"));
+            Files.delete(bin.resolve("readlink"));
+            Files.writeString(bin.resolve("readlink"), "#!" + bin.resolve("bash") + "\n"
+                    + "[ -e \"$2\" ] || [ -L \"$2\" ] || exit 1\nexec " + gnuReadlink + " \"$@\"\n");
+            Files.setPosixFilePermissions(bin.resolve("readlink"), PosixFilePermissions.fromString("rwxr-xr-x"));
         }
         var edit = McpClientRegistration.CLAUDE_EDIT.replace(McpClientRegistration.CLAUDE_CONFIG, claudeConfig().toString());
         var pb = new ProcessBuilder(bin.resolve("bash").toString(), "-c", edit, "bash", op).redirectErrorStream(true);

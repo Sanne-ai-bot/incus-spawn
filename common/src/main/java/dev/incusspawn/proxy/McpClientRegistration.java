@@ -245,7 +245,8 @@ public final class McpClientRegistration {
      */
     static final String CLAUDE_EDIT = """
             op=$1
-            f=$(readlink -f @CONFIG@) || exit 1
+            f=@CONFIG@
+            if [ -e "$f" ] || [ -L "$f" ]; then f=$(readlink -f "$f") || exit 1; fi
             k=$f.lock i=0
             until mkdir "$k" 2>/dev/null; do i=$((i + 1)); [ "$i" -lt 20 ] && sleep 0.1 || exit 1; done
             trap 'rmdir "$k"' EXIT
