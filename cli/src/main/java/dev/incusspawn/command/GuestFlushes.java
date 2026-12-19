@@ -1,6 +1,8 @@
 package dev.incusspawn.command;
 
 import dev.incusspawn.incus.Container;
+import dev.incusspawn.incus.GuestExec;
+import dev.incusspawn.incus.IncusException;
 import dev.incusspawn.incus.IncusClient;
 import dev.incusspawn.incus.MachineType;
 import dev.incusspawn.util.BuildOutput;
@@ -55,6 +57,24 @@ final class GuestFlushes {
             + "if [ -z \"$(" + LOAD_CHECK + " 2>&1)\" ]; then echo \"$s\"; "
             + "elif [ \"$s\" = installed ]; then rpm -e --quiet " + PACKAGE + " 2>/dev/null; fi; true";
 
+    /** What {@link #END_LEFTOVERS} prints before the processes it could not end. */
+    static final String STILL_RUNNING = "still-running";
+
+    /**
+     * Ends every process that still maps {@link #LIBRARY}, such as a Gradle or mvnd daemon a
+     * prime left running (#3366): what it wrote after the closing flush would not be on disk. Asks
+     * each to stop, waits up to ten seconds, then kills what is left. Fails, printing
+     * {@value #STILL_RUNNING} and each pid with its name, when one still maps it after that.
+     * The shell running it does not: it is a new exec, without the preload.
+     */
+    static final String END_LEFTOVERS = "preloaded() { grep -lsF " + LIBRARY + " /proc/[0-9]*/maps | cut -d/ -f3; }; "
+            + "p=$(preloaded); if [ -n \"$p\" ]; then kill -TERM $p 2>/dev/null; i=0; "
+            + "while [ $i -lt 50 ] && [ -n \"$(preloaded)\" ]; do sleep 0.2; i=$((i+1)); done; "
+            + "p=$(preloaded); if [ -n \"$p\" ]; then kill -KILL $p 2>/dev/null; i=0; "
+            + "while [ $i -lt 25 ] && [ -n \"$(preloaded)\" ]; do sleep 0.2; i=$((i+1)); done; "
+            + "p=$(preloaded); if [ -n \"$p\" ]; then echo " + STILL_RUNNING + "; "
+            + "for x in $p; do echo \"$x $(cat /proc/$x/comm 2>/dev/null)\"; done; exit 1; fi; fi; fi; ";
+
     /** A build that runs its package installs with their flushes, for tests of what runs them. */
     static final GuestFlushes KEPT = new GuestFlushes(null, null, null);
 
@@ -69,6 +89,8 @@ final class GuestFlushes {
         this.incus = incus;
         this.container = container;
         this.machineType = machineType;
+        // An earlier build or update of the same name in this process may have failed with the preload set
+        if (container != null) GuestExec.endPreloadForUsers(container.name());
     }
 
     /**
@@ -89,6 +111,8 @@ final class GuestFlushes {
         }
         installed = state.equals("installed");
         incus.configSet(container.name(), PRELOAD_KEY, LIBRARY);
+        // su - starts from a clean environment, so the user-run commands get it from here (#3366)
+        GuestExec.preloadForUsers(container.name(), LIBRARY);
         dropped = true;
         BuildOutput.stepDone();
     }
@@ -136,6 +160,7 @@ final class GuestFlushes {
     void restore(java.util.Set<String> requested, String work) {
         if (!dropped) return;
         BuildOutput.stepStart(format("Flushing the %s to disk", line(work)));
+        GuestExec.endPreloadForUsers(container.name());
         incus.configUnset(container.name(), PRELOAD_KEY);
         dropped = false;
         // A new exec, so without the preload. In a container, syncfs on its root reaches the
@@ -144,16 +169,23 @@ final class GuestFlushes {
         var remove = installed && !asksForLibrary(requested);
         // With the copy dnf kept of it: an update's cache is the template's own (#3207), never the
         // build's shared volume, left alone should a VM's unmount not have happened yet
-        var script = (remove ? "rpm -e --quiet " + PACKAGE + " 2>/dev/null; mountpoint -q "
+        var script = END_LEFTOVERS + (remove ? "rpm -e --quiet " + PACKAGE + " 2>/dev/null; mountpoint -q "
                 + GuestProvisioning.DNF_CACHE_PATH + " || rm -f "
                 + GuestProvisioning.DNF_CACHE_PATH + "/*/packages/" + PACKAGE + "-*.rpm; " : "")
                 + (machineType == MachineType.VM ? "sync" : "sync -f /");
-        container.sh(script).assertSuccess("Failed to flush the " + work + " to disk");
+        var flushed = container.sh(script);
+        if (flushed.stdout().startsWith(STILL_RUNNING)) {
+            var left = flushed.stdout().substring(STILL_RUNNING.length()).strip().replace('\n', ',').replace(",", ", ");
+            throw new IncusException("Failed to flush the " + work + " to disk: processes it started still preload "
+                    + LIBRARY + " and could not be ended (" + OutputFormat.oneLine(left) + ")");
+        }
+        flushed.assertSuccess("Failed to flush the " + work + " to disk");
         BuildOutput.stepDone();
     }
 
     /** Take the preload off {@code instance}, which a failed build left on it, without failing. */
     static void clearPreload(IncusClient incus, String instance) {
+        GuestExec.endPreloadForUsers(instance);
         try {
             incus.configUnset(instance, PRELOAD_KEY);
         } catch (RuntimeException e) {

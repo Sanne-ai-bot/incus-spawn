@@ -5,6 +5,7 @@ import dev.incusspawn.config.ImageDef;
 import dev.incusspawn.config.SpawnConfig;
 import dev.incusspawn.git.HostRepoRefresh;
 import dev.incusspawn.incus.Container;
+import dev.incusspawn.incus.GuestExec;
 import dev.incusspawn.incus.IncusClient;
 import dev.incusspawn.incus.IncusException;
 import dev.incusspawn.incus.Metadata;
@@ -207,6 +208,8 @@ public class UpdateAllCommand extends BaseCommand {
             // The last command in the guest before its cleanup: what the update wrote is on disk before the swap
             if (failedSteps.isEmpty() && !GuestUpdate.restoreFlushes(flushes)) failedSteps.add("flushes to disk");
         } finally {
+            // A failed update's copy is discarded with its preload; no later command here preloads it
+            GuestExec.endPreloadForUsers(copy);
             // Before the stop, and whether or not the grant reached Incus: its write may have
             failedSteps.addAll(revokeGrant(incus, copy, answered));
             stopped = stop(incus, copy);

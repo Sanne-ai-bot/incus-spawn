@@ -53,7 +53,7 @@ class GuestFlushesTest {
         var order = inOrder(incus, container);
         order.verify(incus).configUnset("build", GuestFlushes.PRELOAD_KEY);
         // After the unset, so its own exec runs without the preload; the package this build added goes too
-        order.verify(container).sh("rpm -e --quiet libeatmydata 2>/dev/null; mountpoint -q /var/cache/libdnf5 || rm -f /var/cache/libdnf5/*/packages/libeatmydata-*.rpm; sync -f /");
+        order.verify(container).sh(GuestFlushes.END_LEFTOVERS + "rpm -e --quiet libeatmydata 2>/dev/null; mountpoint -q /var/cache/libdnf5 || rm -f /var/cache/libdnf5/*/packages/libeatmydata-*.rpm; sync -f /");
     }
 
     @Test
@@ -65,7 +65,7 @@ class GuestFlushesTest {
             flushes.beforeTransaction();
             flushes.restore(java.util.Set.of());
         });
-        verify(container).sh("sync");
+        verify(container).sh(GuestFlushes.END_LEFTOVERS + "sync");
     }
 
     @Test
@@ -93,7 +93,7 @@ class GuestFlushesTest {
             flushes.beforeTransaction();
             flushes.restore(java.util.Set.of("git", GuestFlushes.PACKAGE));
         });
-        verify(container).sh("sync -f /");
+        verify(container).sh(GuestFlushes.END_LEFTOVERS + "sync -f /");
     }
 
     @Test
@@ -150,11 +150,98 @@ class GuestFlushesTest {
     void aBuildWhoseFlushFailsDoesNotCountAsBuilt() {
         var incus = mock(IncusClient.class);
         var container = guest("present\n");
-        when(container.sh("sync -f /")).thenReturn(new IncusClient.ExecResult(1, "", "sync: Input/output error"));
+        when(container.sh(GuestFlushes.END_LEFTOVERS + "sync -f /")).thenReturn(new IncusClient.ExecResult(1, "", "sync: Input/output error"));
         var flushes = new GuestFlushes(incus, container, MachineType.CONTAINER);
         RecordingOutput.during(flushes::beforeTransaction);
         assertThrows(IncusException.class, () -> RecordingOutput.during(() -> flushes.restore(java.util.Set.of())));
         verify(incus).configUnset("build", GuestFlushes.PRELOAD_KEY);
+    }
+
+    /**
+     * {@code su -} starts from a clean environment, so the instance's preload never reached a
+     * command run as the user, a prime or a tool's {@code run_as_user} step (#3366): each exports it
+     * from the first transaction until the flushes come back, and no longer.
+     */
+    @Test
+    void theUserRunCommandsPreloadTheLibraryWhileTheBuildDropsTheFlushes() {
+        var incus = mock(IncusClient.class);
+        when(incus.execInContainer(anyString(), anyString(), anyString())).thenReturn(OK);
+        var asUser = Container.forBuildSteps(incus, "build", new RecordingOutput());
+        var flushes = new GuestFlushes(incus, guest("installed\n"), MachineType.CONTAINER);
+
+        asUser.shAsUser("agentuser", "npm ci");
+        RecordingOutput.during(flushes::beforeTransaction);
+        asUser.shAsUser("agentuser", "npm ci");
+        // Another handle on the same instance, as an update's prime gets
+        Container.forBuildSteps(incus, "build", new RecordingOutput()).shAsUser("agentuser", "mvn verify");
+        // Another instance is not this build's
+        Container.forBuildSteps(incus, "other", new RecordingOutput()).shAsUser("agentuser", "npm ci");
+        RecordingOutput.during(() -> flushes.restore(java.util.Set.of()));
+        asUser.shAsUser("agentuser", "npm ci");
+
+        var order = inOrder(incus);
+        order.verify(incus).execInContainer("build", "agentuser", "npm ci");
+        order.verify(incus).execInContainer("build", "agentuser", "export LD_PRELOAD='libeatmydata.so'; npm ci");
+        order.verify(incus).execInContainer("build", "agentuser", "export LD_PRELOAD='libeatmydata.so'; mvn verify");
+        order.verify(incus).execInContainer("other", "agentuser", "npm ci");
+        order.verify(incus).execInContainer("build", "agentuser", "npm ci");
+    }
+
+    /** A build that failed with the preload set leaves nothing for the next build of the same name. */
+    @Test
+    void aFailedBuildsPreloadDoesNotReachTheNextBuildsUserCommands() {
+        var incus = mock(IncusClient.class);
+        when(incus.execInContainer(anyString(), anyString(), anyString())).thenReturn(OK);
+        RecordingOutput.during(new GuestFlushes(incus, guest("present\n"), MachineType.CONTAINER)::beforeTransaction);
+
+        new GuestFlushes(incus, guest("present\n"), MachineType.CONTAINER);
+        Container.forBuildSteps(incus, "build", new RecordingOutput()).shAsUser("agentuser", "npm ci");
+        verify(incus).execInContainer("build", "agentuser", "npm ci");
+    }
+
+    /** One that cannot be ended fails the build and is named, since what it writes later is not on disk. */
+    @Test
+    void aProcessThatCannotBeEndedFailsTheBuild() {
+        var incus = mock(IncusClient.class);
+        var container = guest("present\n");
+        when(container.sh(GuestFlushes.END_LEFTOVERS + "sync -f /"))
+                .thenReturn(new IncusClient.ExecResult(1, GuestFlushes.STILL_RUNNING + "\n4242 java\n4343 mvnd\n", ""));
+        var flushes = new GuestFlushes(incus, container, MachineType.CONTAINER);
+        RecordingOutput.during(flushes::beforeTransaction);
+        var failure = assertThrows(IncusException.class, () -> RecordingOutput.during(() -> flushes.restore(java.util.Set.of())));
+        assertEquals("Failed to flush the build to disk: processes it started still preload libeatmydata.so"
+                + " and could not be ended (4242 java, 4343 mvnd)", failure.getMessage());
+    }
+
+    /**
+     * The script itself, on this host: a process the build left mapping the library is ended
+     * before the closing flush, one that ignores the request to stop included. The library's name
+     * is swapped for a copy of {@code sleep} and {@code sh} under a name no other process maps.
+     */
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void aDaemonThePrimeLeftRunningIsEndedBeforeTheFlush(@TempDir Path dir) throws Exception {
+        var name = "isx-leftover-" + ProcessHandle.current().pid() + "-" + System.nanoTime();
+        var sleeper = dir.resolve(name + "-sleep");
+        Files.copy(Path.of("/bin/sleep"), sleeper);
+        var stubborn = dir.resolve(name + "-sh");
+        Files.copy(Path.of("/bin/sh"), stubborn);
+        var polite = new ProcessBuilder(sleeper.toString(), "300").start();
+        var deaf = new ProcessBuilder(stubborn.toString(), "-c", "trap '' TERM; while :; do sleep 1; done").start();
+        try {
+            dev.incusspawn.util.Eventually.await("the copy of sh is running",
+                    () -> Files.readString(Path.of("/proc/" + deaf.pid() + "/maps")).contains(name));
+            var script = GuestFlushes.END_LEFTOVERS.replace(GuestFlushes.LIBRARY, name) + "echo flushed";
+            var run = new ProcessBuilder("sh", "-c", script).redirectErrorStream(true).start();
+            var out = new String(run.getInputStream().readAllBytes());
+            assertTrue(run.waitFor(60, TimeUnit.SECONDS));
+            assertEquals("flushed", out.strip());
+            assertTrue(polite.waitFor(10, TimeUnit.SECONDS) && deaf.waitFor(10, TimeUnit.SECONDS));
+            assertEquals(137, deaf.exitValue(), "ended only by SIGKILL");
+        } finally {
+            polite.destroyForcibly();
+            deaf.destroyForcibly();
+        }
     }
 
     /** The probe's own logic, with rpm, dnf and the loader stood in: a library the loader cannot preload is never named. */

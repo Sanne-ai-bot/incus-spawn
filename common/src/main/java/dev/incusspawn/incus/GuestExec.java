@@ -35,6 +35,32 @@ public final class GuestExec {
 
     private GuestExec() {}
 
+    /**
+     * The library each instance's user-run commands preload, by instance name, while a template
+     * build or update drops the guest's flushes (#3366, design/templates.md "Guest flushes in a
+     * template build"). The instance's {@code environment.LD_PRELOAD} reaches every command isx
+     * runs in it as root, but {@code su -} starts from a clean environment, so a
+     * {@link CommandStage#loginShell} exports it again. Process-wide, since an update runs its
+     * steps through more than one {@link Container}.
+     */
+    private static final Map<String, String> USER_PRELOADS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** From now on, {@code instance}'s login-shell commands preload {@code library}. */
+    public static void preloadForUsers(String instance, String library) {
+        USER_PRELOADS.put(instance, library);
+    }
+
+    /** {@code instance}'s login-shell commands preload nothing again. */
+    public static void endPreloadForUsers(String instance) {
+        USER_PRELOADS.remove(instance);
+    }
+
+    /** {@code script}, preceded by the export of what {@code instance}'s user-run commands preload, if anything. */
+    static String withUserPreload(String instance, String script) {
+        var library = USER_PRELOADS.get(instance);
+        return library == null ? script : "export LD_PRELOAD=" + Container.shellQuote(library) + "; " + script;
+    }
+
     /** {@link LimitStage#unbounded}'s reason for a template build's or update's own step. */
     public static final String BUILD_STEP = "a build step runs as long as it needs";
 
@@ -168,7 +194,7 @@ public final class GuestExec {
         public OutputStage loginShell(String user, String script) {
             this.as = As.LOGIN;
             this.user = Objects.requireNonNull(user);
-            this.command = IncusClient.loginCommand(user, script);
+            this.command = IncusClient.loginCommand(user, withUserPreload(instance, script));
             return this;
         }
 

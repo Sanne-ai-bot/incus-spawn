@@ -322,6 +322,9 @@ public class ProjectCommand extends BaseCommand {
                 GuestUpdate.emptyTmp(incus, copy);
                 // The last command in the guest before its cleanup: what the update wrote is on disk before the swap
                 if (failedSteps.isEmpty() && !GuestUpdate.restoreFlushes(flushes)) failedSteps.add("flush to disk");
+            } finally {
+                // A failed update's copy is discarded with its preload; no later command here preloads it
+                GuestExec.endPreloadForUsers(copy);
             }
         }
 

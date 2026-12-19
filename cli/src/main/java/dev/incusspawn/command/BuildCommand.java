@@ -16,6 +16,7 @@ import dev.incusspawn.config.SecretRedactor;
 import dev.incusspawn.config.SpawnConfig;
 import dev.incusspawn.incus.CommandLog;
 import dev.incusspawn.incus.Container;
+import dev.incusspawn.incus.GuestExec;
 import dev.incusspawn.incus.IncusClient;
 import dev.incusspawn.incus.PoolSpace;
 import dev.incusspawn.incus.IncusDiagnostics;
@@ -1666,6 +1667,7 @@ public class BuildCommand extends BaseCommand {
         var promotedName = canonicalName + FAILED_BUILD_SUFFIX;
         try {
             // First, so a promotion that stops part way does not leave an instance skipping flushes (#2861)
+            GuestExec.endPreloadForUsers(buildName);
             var preloadCleared = detached(() -> incus.configUnset(buildName, GuestFlushes.PRELOAD_KEY));
             BuildAccounts.revoke(incus, buildName);
             ProxyService.signalAccountRefresh();
