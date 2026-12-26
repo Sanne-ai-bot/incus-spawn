@@ -1,0 +1,43 @@
+name: AES JIT check on x86_64
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  aes:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [ce, oracle]
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get both GraalVM builds, checked
+        env:
+          EDITION: ${{ matrix.edition }}
+        run: |
+          ce=https://github.com/graalvm/graalvm-ce-builds/releases/download
+          gds=https://gds.oracle.com/api/20220101/artifacts
+          if [ "$EDITION" = ce ]; then
+            old=$ce/graal-25.5.5.0.3/graalvm-community-jdk-25i5-25.0.5.0.3_linux-x64_bin.tar.gz
+            oldsum=c6438dee6c3ade2220d40b7ccdcad24b512d30e233e61bb4fc70519522de34ef
+            new=$ce/graal-25.6.5.1/graalvm-community-jdk-25i6-25.0.5.1_linux-x64_bin.tar.gz
+            newsum=d792848db26f1602f0a5cf2cd9279d9a652d32ab450d891ce616c9ca67e359d0
+          else
+            old=$gds/D95C37081B8A44CDADD213FEB1F8FB00/content
+            oldsum=90582f405cb89a825a43297cdacc7f427ce04039a249f5f0fc75c95b50600b08
+            new=$gds/B1AE3FA62E4D42888C5856CA8A376608/content
+            newsum=c258365739c022ee2189bc83dac72c3627f34cb0b02668e4bd3969380ed54b69
+          fi
+          mkdir control new
+          curl -fsSL --retry 3 -o control.tgz "$old"; curl -fsSL --retry 3 -o new.tgz "$new"
+          printf '%s  control.tgz\n%s  new.tgz\n' "$oldsum" "$newsum" | sha256sum -c
+          tar xzf control.tgz -C control --strip-components=1; tar xzf new.tgz -C new --strip-components=1
+      - run: lscpu | grep -E 'Model name|^CPU\(s\)|Architecture'
+      - name: Control, 25.5.5.0.3
+        run: ./check.sh control 20 40
+      - name: 25.6.5.1
+        run: ./check.sh new 80 65
